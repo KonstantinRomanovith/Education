@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Административные округа Москвы - карта</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a3c5e 0%, #2c5282 100%);
+            color: white;
+            padding: 20px 30px;
+        }
+
+            .header h1 {
+                font-size: 24px;
+                margin-bottom: 8px;
+            }
+
+            .header p {
+                opacity: 0.9;
+                font-size: 14px;
+            }
+
+        .controls {
+            padding: 20px 30px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: center;
+        }
+
+        .district-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            flex: 1;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            cursor: pointer;
+            padding: 5px 10px;
+            border-radius: 20px;
+            transition: all 0.2s;
+            background: white;
+            border: 1px solid #dee2e6;
+        }
+
+            .legend-item:hover {
+                transform: scale(1.02);
+                box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            }
+
+            .legend-item.active {
+                border-color: #2c5282;
+                background: #eef2ff;
+            }
+
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .legend-name {
+            font-weight: 500;
+        }
+
+        .reset-btn {
+            background: #6c757d;
+            color: white;
+            border: none;
+            padding: 8px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+            .reset-btn:hover {
+                background: #5a6268;
+            }
+
+        .map-container {
+            padding: 20px;
+            background: #fff;
+            overflow-x: auto;
+            text-align: center;
+        }
+
+        svg {
+            max-width: 100%;
+            height: auto;
+            background: #faf9f8;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        .tooltip {
+            position: fixed;
+            background: rgba(0,0,0,0.85);
+            color: white;
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            pointer-events: none;
+            z-index: 1000;
+            white-space: nowrap;
+            font-weight: 500;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+
+        .info-panel {
+            padding: 15px 30px;
+            background: #f8f9fa;
+            border-top: 1px solid #e9ecef;
+            font-size: 13px;
+            color: #6c757d;
+        }
+
+        @media (max-width: 768px) {
+            .controls {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .legend-item {
+                font-size: 11px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🗺️ Административные округа Москвы</h1>
+            <p>Нажмите на округ в легенде, чтобы подсветить его на карте</p>
+        </div>
+
+        <div class="controls">
+            <div class="district-legend" id="legend"></div>
+            <button class="reset-btn" id="resetBtn">Сбросить выделение</button>
+        </div>
+
+        <div class="map-container" id="mapContainer">
+            <!-- SVG будет загружен сюда -->
+            <div id="svgLoader">Загрузка карты...</div>
+        </div>
+
+        <div class="info-panel">
+            💡 Подсказка: наведите курсор на район, чтобы увидеть его название. Кликните по району, чтобы подсветить округ.
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        // НАСТРОЙКА: СООТВЕТСТВИЕ РАЙОНОВ АДМИНИСТРАТИВНЫМ ОКРУГАМ
+        // ============================================================
+        // Здесь нужно указать, какой ID элемента (района) относится к какому округу
+        // Формат: "название_округа": ["id_района1", "id_района2", ...]
+        // Цвета для каждого округа (можно изменить на любые)
+
+        const DISTRICT_COLORS = {
+            "Центральный": { color: "#FF6B6B", light: "#FFE5E5" },
+            "Северный": { color: "#4ECDC4", light: "#E0F7F5" },
+            "Северо-Восточный": { color: "#45B7D1", light: "#E3F4F9" },
+            "Восточный": { color: "#96CEB4", light: "#EAF7F0" },
+            "Юго-Восточный": { color: "#FFEAA7", light: "#FFF9E8" },
+            "Южный": { color: "#DDA0DD", light: "#F9EFF9" },
+            "Юго-Западный": { color: "#98D8C8", light: "#EAF9F4" },
+            "Западный": { color: "#FFB347", light: "#FFF0E0" },
+            "Северо-Западный": { color: "#B5A8D4", light: "#F2EDFC" },
+            "Зеленоградский": { color: "#A8E6CF", light: "#E8F9F0" },
+            "Новомосковский": { color: "#FF8B94", light: "#FFE8EA" },
+            "Троицкий": { color: "#C7CEE6", light: "#F2F3FA" }
+        };
+
+        // ============================================================
+        // ⚠️ ВАЖНО: Заполните соответствие ID районов и округов
+        // ============================================================
+        // Ниже приведены ID из вашего SVG файла.
+        // Вам нужно определить, какой ID относится к какому округу,
+        // и добавить его в соответствующий массив.
+
+        const DISTRICTS_MAPPING = {
+            // Центральный административный округ (ЦАО)
+            "Центральный": [
+                '_116141192', '_116153176', '_116154856', '_116136280', '_116132824', '_116141992',
+                '_116150400', '_116151288', '_116139744', '_116134280'
+            ],
+
+            // Северный административный округ (САО)
+            "Северный": [
+                '_116470760', '_116471496', '_116465832', '_116477712', '_116478864', '_116480056', '_116479672', '_116474832',
+                '_116474112', '_116473016', '_116477000', '_116475352', '_116469360', '', '', '',
+            ],
+
+            // Северо-Восточный административный округ (СВАО)
+            "Северо-Восточный": [
+                '_116460064', '_116460808', '_116464480', '_116464864', '_116464096', '_116463712', '_116462080', '_116454240',
+                '_116456856', '_116462824', '_116461696', '', '', '', '', '',
+            ],
+
+            // Восточный административный округ (ВАО)
+            "Восточный": [
+                'path3496', '_116430264', '_116429544', '_116428928', '_116417448', '_116426616', '_116418848', '_116419232',
+                '_116421624', '_116420856', '', '', '', '', '', '',
+            ],
+
+            // Юго-Восточный административный округ (ЮВАО)
+            "Юго-Восточный": [
+                'pechatniki', '_116432648', '_116432264', '', '', '', '', '',
+                '', '', '', '', '', '', '', '',
+            ],
+
+            // Южный административный округ (ЮАО)
+            "Южный": [
+                '_116440032', '_116442808', '_116441920', '_116444384', '_116447304', '_116450720', '_116449952', '_116444384',
+                '', '', '', '', '', '', '', '',
+            ],
+
+            // Юго-Западный административный округ (ЮЗАО)
+            "Юго-Западный": [
+                '_116405360', '_116406160', '_116406840', '', '', '', '', '',
+                '', '', '', '', '', '', '', '',
+            ],
+
+            // Западный административный округ (ЗАО)
+            "Западный": [
+                '_116156680', '_116174816', '_116161168', '_116163904', '_116019800', '_116022048', '_116165728', '_116396896',
+                '_116392688', '', '', '', '', '', '', '',
+            ],
+
+            // Северо-Западный административный округ (СЗАО)
+            "Северо-Западный": [
+                '_116490824', '_116495840', '_116496592', '_116497960', '_116498344', '_116487504', '_116489256', '_116467144',
+                '', '', '', '', '', '', '', '',
+            ],
+
+            // Зеленоградский административный округ (ЗелАО)
+            "Зеленоградский": [
+                '', '', '', '', '', '', '', '',
+                '', '', '', '', '', '', '', '',
+            ],
+
+        };
+
+        // ============================================================
+        // ПРИМЕР (раскомментируйте и заполните для теста):
+        // ============================================================
+        /*
+        DISTRICTS_MAPPING["Центральный"] = [
+            "_116432648", "_116432264", "_116450720"
+        ];
+        DISTRICTS_MAPPING["Северный"] = [
+            "_116447304", "_116444384"
+        ];
+        DISTRICTS_MAPPING["Восточный"] = [
+            "_116442808", "_116440032"
+        ];
+        */
+
+        // ============================================================
+        // КОД ДЛЯ РАБОТЫ С КАРТОЙ (не требует изменений)
+        // ============================================================
+
+        let svgElement = null;
+        let originalStyles = new Map(); // Для хранения оригинальных стилей
+        let currentHighlight = null; // Текущий подсвеченный округ
+
+        // Функция для загрузки SVG файла
+        async function loadSVG() {
+            try {
+                const response = await fetch('karta.svg');
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                const svgText = await response.text();
+
+                const container = document.getElementById('mapContainer');
+                container.innerHTML = svgText;
+
+                svgElement = container.querySelector('svg');
+                if (!svgElement) {
+                    throw new Error('SVG элемент не найден в загруженном файле');
+                }
+
+                // Сохраняем оригинальные стили всех элементов
+                saveOriginalStyles();
+
+                // Применяем цвета округов к районам
+                applyDistrictColors();
+
+                // Добавляем интерактивность
+                addInteractivity();
+
+                document.getElementById('svgLoader').style.display = 'none';
+
+            } catch (error) {
+                console.error('Ошибка загрузки SVG:', error);
+                document.getElementById('svgLoader').innerHTML =
+                    `<div style="color: red; padding: 40px; text-align: center;">
+                        ⚠️ Ошибка загрузки файла karta.svg<br>
+                        Убедитесь, что файл находится в той же папке, что и эта страница.<br>
+                        <small>${error.message}</small>
+                    </div>`;
+            }
+        }
+
+        // Сохраняем оригинальные стили всех элементов
+        function saveOriginalStyles() {
+            const allElements = svgElement.querySelectorAll('*');
+            allElements.forEach(el => {
+                if (el.hasAttribute('style')) {
+                    originalStyles.set(el, el.getAttribute('style'));
+                } else {
+                    originalStyles.set(el, null);
+                }
+            });
+        }
+
+        // Применяем цвета округов к районам
+        function applyDistrictColors() {
+            // Для каждого округа применяем его цвет к соответствующим районам
+            for (const [districtName, districtIds] of Object.entries(DISTRICTS_MAPPING)) {
+                if (!districtIds.length) continue;
+
+                const colorInfo = DISTRICT_COLORS[districtName];
+                if (!colorInfo) {
+                    console.warn(`Нет цвета для округа: ${districtName}`);
+                    continue;
+                }
+
+                districtIds.forEach(elementId => {
+                    // Ищем элемент по ID
+                    const element = document.getElementById(elementId);
+                    if (element) {
+                        // Сохраняем оригинальный стиль, если ещё не сохранён
+                        if (!originalStyles.has(element)) {
+                            originalStyles.set(element, element.getAttribute('style') || null);
+                        }
+                        // Применяем цвет округа
+                        element.setAttribute('style', `fill:${colorInfo.color};fill-opacity:0.7;stroke:#54473f;stroke-width:1.5;`);
+                        // Добавляем атрибут data-district для интерактивности
+                        element.setAttribute('data-district', districtName);
+                    } else {
+                        console.warn(`Элемент с ID "${elementId}" не найден в SVG`);
+                    }
+                });
+            }
+
+            // Создаём легенду
+            buildLegend();
+        }
+
+        // Создание легенды
+        function buildLegend() {
+            const legendContainer = document.getElementById('legend');
+            legendContainer.innerHTML = '';
+
+            // Сначала показываем только округа, у которых есть районы
+            const activeDistricts = Object.entries(DISTRICTS_MAPPING)
+                .filter(([_, ids]) => ids.length > 0)
+                .sort((a, b) => a[0].localeCompare(b[0]));
+
+            if (activeDistricts.length === 0) {
+                legendContainer.innerHTML = '<div style="color: #999; padding: 8px;">⚠️ Не задано соответствие районов округам. Отредактируйте DISTRICTS_MAPPING в коде страницы.</div>';
+                return;
+            }
+
+            activeDistricts.forEach(([districtName, ids]) => {
+                const colorInfo = DISTRICT_COLORS[districtName];
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                item.setAttribute('data-district', districtName);
+
+                item.innerHTML = `
+                    <div class="legend-color" style="background: ${colorInfo.color}"></div>
+                    <span class="legend-name">${districtName}</span>
+                    <span style="font-size: 11px; color: #888;">(${ids.length})</span>
+                `;
+
+                item.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    highlightDistrict(districtName);
+                });
+
+                legendContainer.appendChild(item);
+            });
+        }
+
+        // Подсветка округа
+        function highlightDistrict(districtName) {
+            // Сброс предыдущего выделения
+            if (currentHighlight === districtName) {
+                resetHighlight();
+                return;
+            }
+
+            resetHighlight();
+
+            const colorInfo = DISTRICT_COLORS[districtName];
+            if (!colorInfo) return;
+
+            // Находим все районы этого округа
+            const districtElements = svgElement.querySelectorAll(`[data-district="${districtName}"]`);
+
+            districtElements.forEach(el => {
+                // Сохраняем текущий стиль для возможного восстановления
+                if (!originalStyles.has(el)) {
+                    originalStyles.set(el, el.getAttribute('style') || null);
+                }
+                // Применяем яркий стиль для подсветки
+                el.setAttribute('style', `fill:${colorInfo.color};fill-opacity:1;stroke:#FFD700;stroke-width:2.5;filter:drop-shadow(0 0 4px rgba(0,0,0,0.3));`);
+            });
+
+            currentHighlight = districtName;
+
+            // Обновляем активный элемент в легенде
+            document.querySelectorAll('.legend-item').forEach(item => {
+                if (item.getAttribute('data-district') === districtName) {
+                    item.classList.add('active');
+                } else {
+                    item.classList.remove('active');
+                }
+            });
+        }
+
+        // Сброс выделения (возврат к базовым цветам округов)
+        function resetHighlight() {
+            if (currentHighlight) {
+                const districtElements = svgElement.querySelectorAll(`[data-district="${currentHighlight}"]`);
+                const colorInfo = DISTRICT_COLORS[currentHighlight];
+
+                districtElements.forEach(el => {
+                    if (colorInfo) {
+                        el.setAttribute('style', `fill:${colorInfo.color};fill-opacity:0.7;stroke:#54473f;stroke-width:1.5;`);
+                    } else {
+                        // Восстанавливаем оригинальный стиль, если нет цвета округа
+                        const originalStyle = originalStyles.get(el);
+                        if (originalStyle) {
+                            el.setAttribute('style', originalStyle);
+                        } else {
+                            el.removeAttribute('style');
+                        }
+                    }
+                });
+
+                currentHighlight = null;
+
+                // Убираем активный класс со всех элементов легенды
+                document.querySelectorAll('.legend-item').forEach(item => {
+                    item.classList.remove('active');
+                });
+            }
+        }
+
+        // Добавление интерактивности (тултипы)
+        function addInteractivity() {
+            // Находим все элементы, которые могут быть районами (имеют fill или class)
+            const districtElements = svgElement.querySelectorAll('path, polygon, g[id]');
+            const tooltip = document.createElement('div');
+            tooltip.className = 'tooltip';
+            tooltip.style.display = 'none';
+            document.body.appendChild(tooltip);
+
+            districtElements.forEach(el => {
+                // Проверяем, есть ли у элемента data-district
+                let districtName = el.getAttribute('data-district');
+
+                // Если нет, пробуем определить по родительской группе
+                if (!districtName && el.parentElement) {
+                    districtName = el.parentElement.getAttribute('data-district');
+                }
+
+                if (districtName) {
+                    el.style.cursor = 'pointer';
+
+                    // Добавляем название района (если есть)
+                    const elementId = el.getAttribute('id');
+                    let displayName = districtName;
+                    if (elementId && elementId.startsWith('_')) {
+                        // Можно добавить маппинг ID к названиям районов
+                        displayName = `${districtName} (район)`;
+                    }
+
+                    el.addEventListener('mouseenter', (e) => {
+                        tooltip.textContent = displayName;
+                        tooltip.style.display = 'block';
+                        tooltip.style.left = (e.clientX + 15) + 'px';
+                        tooltip.style.top = (e.clientY - 30) + 'px';
+                    });
+
+                    el.addEventListener('mousemove', (e) => {
+                        tooltip.style.left = (e.clientX + 15) + 'px';
+                        tooltip.style.top = (e.clientY - 30) + 'px';
+                    });
+
+                    el.addEventListener('mouseleave', () => {
+                        tooltip.style.display = 'none';
+                    });
+
+                    el.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        highlightDistrict(districtName);
+                    });
+                }
+            });
+        }
+
+        // Экспорт функции для обновления маппинга (для отладки)
+        window.updateDistrictsMapping = function (newMapping) {
+            Object.assign(DISTRICTS_MAPPING, newMapping);
+            resetHighlight();
+            applyDistrictColors();
+        };
+
+        // Запуск
+        loadSVG();
+
+        // Кнопка сброса
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            resetHighlight();
+        });
+    </script>
+</body>
+</html>
